@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SocialMediaApp.Data;
@@ -15,6 +16,16 @@ public class AdminApiController : ControllerBase
 
     private int? UserId => HttpContext.Session.GetInt32("UserId");
 
+    private IActionResult AdminForbidden()
+    {
+        return StatusCode(StatusCodes.Status403Forbidden, new { error = "Admin access required." });
+    }
+
+    private IActionResult NotLoggedIn()
+    {
+        return Unauthorized(new { error = "Please log in." });
+    }
+
     private async Task<bool> IsAdminAsync(CancellationToken ct)
     {
         if (UserId is null) return false;
@@ -29,7 +40,7 @@ public class AdminApiController : ControllerBase
     public async Task<IActionResult> GetPendingCampaigns(CancellationToken ct)
     {
         if (!await IsAdminAsync(ct))
-            return Forbid();
+            return AdminForbidden();
 
         var list = await _db.Campaigns
             .Include(c => c.Owner)
@@ -42,9 +53,9 @@ public class AdminApiController : ControllerBase
                 c.Description,
                 c.ImpactGoal,
                 c.Status,
-                OwnerName = c.Owner.FullName,
-                OwnerEmail = c.Owner.Email,
-                OwnerId = c.OwnerUserId
+                OwnerName = c.Owner != null ? c.Owner.FullName : "",
+                OwnerEmail = c.Owner != null ? c.Owner.Email : "",
+                OwnerId = c.OwnerId
             })
             .ToListAsync(ct);
 
@@ -55,7 +66,7 @@ public class AdminApiController : ControllerBase
     public async Task<IActionResult> GetPendingDemotionRequests(CancellationToken ct)
     {
         if (!await IsAdminAsync(ct))
-            return Forbid();
+            return AdminForbidden();
 
         var list = await _db.AdminDemotionRequests
             .Include(r => r.TargetUser)
@@ -83,9 +94,9 @@ public class AdminApiController : ControllerBase
     public async Task<IActionResult> CreateDemotionRequest(int targetUserId, CancellationToken ct)
     {
         if (!await IsAdminAsync(ct))
-            return Forbid();
+            return AdminForbidden();
 
-        if (UserId is null) return Forbid();
+        if (UserId is null) return NotLoggedIn();
 
         if (UserId.Value == targetUserId)
             return BadRequest(new { error = "You cannot request removal of your own admin rights." });
@@ -129,9 +140,9 @@ public class AdminApiController : ControllerBase
     public async Task<IActionResult> ApproveDemotionRequest(int id, CancellationToken ct)
     {
         if (!await IsAdminAsync(ct))
-            return Forbid();
+            return AdminForbidden();
 
-        if (UserId is null) return Forbid();
+        if (UserId is null) return NotLoggedIn();
 
         var req = await _db.AdminDemotionRequests
             .Include(r => r.TargetUser)
@@ -168,7 +179,6 @@ public class AdminApiController : ControllerBase
                 _db.UserRoles.Remove(userRole);
             }
 
-            // Ensure at least one admin remains
             var remainingAdminCount = await _db.UserRoles
                 .CountAsync(ur => ur.RoleId == adminRole.Id, ct);
             if (remainingAdminCount == 0)
@@ -186,7 +196,7 @@ public class AdminApiController : ControllerBase
     public async Task<IActionResult> ApproveCampaign(int id, CancellationToken ct)
     {
         if (!await IsAdminAsync(ct))
-            return Forbid();
+            return AdminForbidden();
 
         var campaign = await _db.Campaigns.FindAsync(new object[] { id }, ct);
         if (campaign is null) return NotFound(new { error = "Campaign not found." });
@@ -201,7 +211,7 @@ public class AdminApiController : ControllerBase
     public async Task<IActionResult> RejectCampaign(int id, CancellationToken ct)
     {
         if (!await IsAdminAsync(ct))
-            return Forbid();
+            return AdminForbidden();
 
         var campaign = await _db.Campaigns.FindAsync(new object[] { id }, ct);
         if (campaign is null) return NotFound(new { error = "Campaign not found." });
@@ -216,7 +226,7 @@ public class AdminApiController : ControllerBase
     public async Task<IActionResult> GetUsers(CancellationToken ct)
     {
         if (!await IsAdminAsync(ct))
-            return Forbid();
+            return AdminForbidden();
 
         var list = await _db.Users
             .Include(u => u.UserRoles)
@@ -238,7 +248,7 @@ public class AdminApiController : ControllerBase
     public async Task<IActionResult> AssignRole(int userId, [FromBody] AssignRoleRequest req, CancellationToken ct)
     {
         if (!await IsAdminAsync(ct))
-            return Forbid();
+            return AdminForbidden();
 
         if (string.IsNullOrWhiteSpace(req?.RoleName))
             return BadRequest(new { error = "Role name is required." });
